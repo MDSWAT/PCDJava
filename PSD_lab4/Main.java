@@ -1,159 +1,183 @@
 import javax.swing.*;
+import javax.swing.border.TitledBorder;
+import javax.swing.text.DefaultCaret;
 import java.awt.*;
-import java.util.function.Consumer;
 
-/**
- * Lucrare de laborator 1 - Crearea thread-urilor (Varianta 3)
+/*
+ * Lucrarea de laborator nr. 3 - PCD, varianta 3
+ * Punctul de intrare + interfata grafica (Swing).
+ * Logica firelor de executie se afla in Rezolvare.java.
  *
- * Th1 (Conditia 1, fisierul Th1.java): sumele numerelor impare doua cate doua, de la PRIMUL element.
- * Th2 (Conditia 2, definit mai jos):   sumele numerelor impare doua cate doua, de la ULTIMUL element.
- *
- * Firele sunt create prin interfata Runnable si citesc (doar citesc) acelasi tablou mas[],
- * deci nu este necesara sincronizarea. Dupa terminarea ambelor fire, thread-ul principal (main)
- * afiseaza informatia despre studenti, litera cu litera, la interval de 100 ms.
- *
- * Compilare: javac Main.java Th1.java   |   Rulare: java Main
+ * Compilare:  javac Main.java Rezolvare.java
+ * Rulare:     java Main            (interfata grafica)
+ *             java Main -consola   (afisare in consola)
  */
 public class Main {
-    private static final int SIZE = 100;
-    private static final int TYPING_DELAY_MS = 100;
 
-    // TODO: completati cu datele echipei dvs.
-    private static final String STUDENTS =
-            "Lucrare de laborator 1 - Crearea thread-urilor (Varianta 3)\n"
-          + "Student 1: Ciubotaru Ali, grupa CR-231\n"
-          + "Student 2: Vatamaniuc Cristian, grupa CR-231\n";
+    private static JTextField tfNume, tfPrenume, tfGrupa, tfDisciplina;
+    private static JTextArea taTablou, taFinal;
+    private static final JTextArea[] taFire = new JTextArea[5]; // indicii 1..4
+    private static JButton btnStart;
+    private static JLabel lblStare;
 
-    public static void main(String[] args) throws Exception {
-        // tablou generat aleatoriu: 100 de elemente cu valori intre 1 si 100
-        int[] mas = new int[SIZE];
-        for (int i = 0; i < SIZE; i++) {
-            mas[i] = (int) (Math.random() * 100) + 1;
-        }
-
-        boolean gui = !GraphicsEnvironment.isHeadless();
-        JTextArea arrArea = null, area1 = null, area2 = null, infoArea = null;
-
-        if (gui) {
-            JTextArea[] areas = new JTextArea[4];
-            SwingUtilities.invokeAndWait(() -> buildWindow(areas));
-            arrArea = areas[0]; area1 = areas[1]; area2 = areas[2]; infoArea = areas[3];
-        }
-
-        final JTextArea fArr = arrArea, f1 = area1, f2 = area2, fInfo = infoArea;
-        Consumer<String> out1 = gui ? line(f1) : Main::consoleLine;
-        Consumer<String> out2 = gui ? line(f2) : Main::consoleLine;
-
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < SIZE; i++) sb.append(mas[i]).append(i < SIZE - 1 ? " " : "");
-        if (gui) SwingUtilities.invokeLater(() -> fArr.setText(sb.toString()));
-        else System.out.println("mas = " + sb + "\n");
-
-        // cele doua fire de executie (Runnable)
-        Thread th1 = new Thread(new Th1(mas, out1), "Th1");   // Conditia 1
-        Thread th2 = new Thread(new Th2(mas, out2), "Th2");   // Conditia 2
-        th1.start();
-        th2.start();
-        th1.join();
-        th2.join();
-
-        // thread-ul principal afiseaza studentii, litera cu litera, la 100 ms
-        for (char c : STUDENTS.toCharArray()) {
-            if (gui) SwingUtilities.invokeLater(() -> fInfo.append(String.valueOf(c)));
-            else System.out.print(c);
-            Thread.sleep(TYPING_DELAY_MS);
+    public static void main(String[] args) {
+        boolean consola = args.length > 0 && args[0].equals("-consola");
+        if (consola || GraphicsEnvironment.isHeadless()) {
+            ruleazaInConsola();
+        } else {
+            SwingUtilities.invokeLater(Main::creeazaFereastra);
         }
     }
 
-    private static synchronized void consoleLine(String s) {
-        System.out.println(s);
+    // ------------------------------------------------------------- consola
+
+    private static void ruleazaInConsola() {
+        Rezolvare.Afisare out = (zona, text) -> {
+            synchronized (System.out) {
+                if (zona == Rezolvare.FINAL || zona == Rezolvare.TABLOU) {
+                    System.out.print(text);
+                } else {
+                    System.out.print("[Th" + zona + "] " + text);
+                }
+                System.out.flush();
+            }
+        };
+        Rezolvare r = new Rezolvare("Numele", "Prenumele", "Grupa",
+                "Programarea concurenta si distribuita", out);
+        r.porneste();
+        try {
+            r.asteaptaTerminarea();
+        } catch (InterruptedException ignored) {
+        }
+        System.out.println("Toate firele s-au terminat.");
     }
 
-    private static Consumer<String> line(JTextArea area) {
-        return s -> SwingUtilities.invokeLater(() -> area.append(s + "\n"));
-    }
+    // ---------------------------------------------------------- interfata
 
-    /** Construieste fereastra (se apeleaza pe EDT). areas: [tablou, Th1, Th2, info] */
-    private static void buildWindow(JTextArea[] areas) {
-        JFrame f = new JFrame("Lab 1 - Thread-uri - Varianta 3");
+    private static void creeazaFereastra() {
+        JFrame f = new JFrame("Lab 3 PCD - Sincronizarea firelor (varianta 3)");
         f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         f.setLayout(new BorderLayout(6, 6));
 
-        for (int i = 0; i < 4; i++) {
-            areas[i] = new JTextArea();
-            areas[i].setEditable(false);
-            areas[i].setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        // date student + buton
+        JPanel sus = new JPanel(new GridBagLayout());
+        sus.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 8));
+        tfNume = new JTextField("Numele", 12);
+        tfPrenume = new JTextField("Prenumele", 12);
+        tfGrupa = new JTextField("Grupa", 8);
+        tfDisciplina = new JTextField("Programarea concurenta si distribuita", 26);
+        btnStart = new JButton("Start");
+        lblStare = new JLabel("Introduceti datele si apasati Start");
+
+        GridBagConstraints c = new GridBagConstraints();
+        c.insets = new Insets(2, 4, 2, 4);
+        c.anchor = GridBagConstraints.WEST;
+        adauga(sus, c, 0, "Nume:", tfNume);
+        adauga(sus, c, 2, "Prenume:", tfPrenume);
+        adauga(sus, c, 4, "Grupa:", tfGrupa);
+        c.gridy = 1; c.gridx = 0;
+        sus.add(new JLabel("Disciplina:"), c);
+        c.gridx = 1; c.gridwidth = 3; c.fill = GridBagConstraints.HORIZONTAL;
+        sus.add(tfDisciplina, c);
+        c.gridx = 4; c.gridwidth = 1; c.fill = GridBagConstraints.NONE;
+        sus.add(btnStart, c);
+        c.gridx = 5;
+        sus.add(lblStare, c);
+
+        // tabloul generat
+        taTablou = zona(4);
+        JScrollPane spTablou = cuTitlu(taTablou, "Tabloul generat si numerele impare");
+
+        // cele 4 fire
+        String[] titluri = {
+                "",
+                "Th1 - sume impare 2 cate 2 (de la primul element)",
+                "Th2 - sume impare 2 cate 2 (de la ultimul element)",
+                "Th3 - interval [0, 798] de la inceput",
+                "Th4 - interval [1456, 2111] de la sfarsit"
+        };
+        JPanel grila = new JPanel(new GridLayout(2, 2, 6, 6));
+        for (int i = 1; i <= 4; i++) {
+            taFire[i] = zona(10);
+            grila.add(cuTitlu(taFire[i], titluri[i]));
         }
-        areas[0].setLineWrap(true);
-        areas[0].setRows(4);
 
-        JScrollPane top = new JScrollPane(areas[0]);
-        top.setBorder(BorderFactory.createTitledBorder("Tabloul mas[] (100 elemente, valori 1..100)"));
+        // mesajele finale
+        taFinal = zona(4);
+        taFinal.setFont(new Font(Font.MONOSPACED, Font.BOLD, 16));
+        JScrollPane spFinal = cuTitlu(taFinal, "Mesaje finale (litera cu litera, 100 ms)");
 
-        JScrollPane s1 = new JScrollPane(areas[1]);
-        s1.setBorder(BorderFactory.createTitledBorder("Th1 - Conditia 1 (impare doua cate doua, de la primul element)"));
-        JScrollPane s2 = new JScrollPane(areas[2]);
-        s2.setBorder(BorderFactory.createTitledBorder("Th2 - Conditia 2 (impare doua cate doua, de la ultimul element)"));
-        JPanel center = new JPanel(new GridLayout(1, 2, 6, 6));
-        center.add(s1);
-        center.add(s2);
+        JPanel centru = new JPanel(new BorderLayout(6, 6));
+        centru.setBorder(BorderFactory.createEmptyBorder(0, 8, 8, 8));
+        centru.add(spTablou, BorderLayout.NORTH);
+        centru.add(grila, BorderLayout.CENTER);
+        centru.add(spFinal, BorderLayout.SOUTH);
 
-        areas[3].setRows(5);
-        JScrollPane bottom = new JScrollPane(areas[3]);
-        bottom.setBorder(BorderFactory.createTitledBorder("Studenti (afisat de thread-ul principal)"));
+        f.add(sus, BorderLayout.NORTH);
+        f.add(centru, BorderLayout.CENTER);
 
-        f.add(top, BorderLayout.NORTH);
-        f.add(center, BorderLayout.CENTER);
-        f.add(bottom, BorderLayout.SOUTH);
-        f.setSize(1000, 650);
+        btnStart.addActionListener(e -> pornesteFirele());
+
+        f.setSize(1100, 780);
         f.setLocationRelativeTo(null);
         f.setVisible(true);
     }
-}
 
-/**
- * Th2 - Conditia 2 (varianta 3):
- * sumele numerelor impare doua cate doua, cautarea si sumarea incep de la ULTIMUL element.
- */
-class Th2 implements Runnable {
-    private static final int DELAY_MS = 40; // pauza mica, ca sa se vada intercalarea firelor
+    private static void pornesteFirele() {
+        taTablou.setText("");
+        taFinal.setText("");
+        for (int i = 1; i <= 4; i++) taFire[i].setText("");
+        btnStart.setEnabled(false);
+        lblStare.setText("Firele ruleaza...");
 
-    private final int[] mas;
-    private final Consumer<String> out;
+        // fiecare text trimis de un fir este adaugat in zona lui, pe firul Swing
+        Rezolvare.Afisare out = (zona, text) -> SwingUtilities.invokeLater(() -> {
+            JTextArea ta = zona == Rezolvare.TABLOU ? taTablou
+                    : zona == Rezolvare.FINAL ? taFinal
+                    : taFire[zona];
+            ta.append(text);
+        });
 
-    Th2(int[] mas, Consumer<String> out) {
-        this.mas = mas;
-        this.out = out;
+        Rezolvare r = new Rezolvare(tfNume.getText(), tfPrenume.getText(),
+                tfGrupa.getText(), tfDisciplina.getText(), out);
+        r.porneste();
+
+        // fir separat care asteapta (join) terminarea celor 4 fire,
+        // ca interfata sa nu se blocheze
+        new Thread(() -> {
+            try {
+                r.asteaptaTerminarea();
+            } catch (InterruptedException ignored) {
+            }
+            SwingUtilities.invokeLater(() -> {
+                lblStare.setText("Toate firele s-au terminat");
+                btnStart.setEnabled(true);
+            });
+        }, "Observator").start();
     }
 
-    @Override
-    public void run() {
-        int firstPos = -1;   // pozitia primului numar impar din pereche (-1 = inca negasit)
-        int pairNo = 0;
+    // ------------------------------------------------------------ ajutatoare
 
-        try {
-            for (int i = mas.length - 1; i >= 0; i--) {      // de la ultimul spre primul
-                if (mas[i] % 2 == 0) continue;               // sarim peste numerele pare
+    private static void adauga(JPanel p, GridBagConstraints c, int x, String eticheta, JComponent comp) {
+        c.gridy = 0;
+        c.gridx = x;
+        p.add(new JLabel(eticheta), c);
+        c.gridx = x + 1;
+        p.add(comp, c);
+    }
 
-                if (firstPos < 0) {
-                    firstPos = i;                            // primul numar din pereche
-                } else {
-                    pairNo++;                                // al doilea numar -> avem perechea
-                    int a = mas[firstPos], b = mas[i];
-                    out.accept(String.format("Th2 | #%02d: mas[%d]=%d + mas[%d]=%d = %d",
-                            pairNo, firstPos, a, i, b, a + b));
-                    firstPos = -1;
-                    Thread.sleep(DELAY_MS);
-                }
-            }
-            if (firstPos >= 0) {                             // numar impar ramas fara pereche
-                out.accept(String.format("Th2 | mas[%d]=%d ramas fara pereche",
-                        firstPos, mas[firstPos]));
-            }
-            out.accept("Th2 | terminat.");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            out.accept("Th2 | intrerupt.");
-        }
+    private static JTextArea zona(int randuri) {
+        JTextArea ta = new JTextArea(randuri, 30);
+        ta.setEditable(false);
+        ta.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        ((DefaultCaret) ta.getCaret()).setUpdatePolicy(DefaultCaret.ALWAYS_UPDATE);
+        return ta;
+    }
+
+    private static JScrollPane cuTitlu(JTextArea ta, String titlu) {
+        JScrollPane sp = new JScrollPane(ta);
+        sp.setBorder(BorderFactory.createTitledBorder(
+                BorderFactory.createEtchedBorder(), titlu, TitledBorder.LEFT, TitledBorder.TOP));
+        return sp;
     }
 }
